@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+
+.claude/
+.codex
+
+log_*/
+
+# Runtime outputs
+fl_recipe/results/
+fl_recipe/saved_results/

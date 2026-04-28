@@ -1,0 +1,162 @@
+def local_data_synthesis(self):
+        # === some fixed hyperparameters ===
+        dsa_strategy = 'color_crop_cutout_flip_scale_rotate'
+        dsa_param = ParamDiffAug()
+
+        # === fetch n real images from class c ===
+        def get_images(c, n):
+            idx_shuffle = np.random.permutation(self.indices_class[c])[:n].tolist()
+            return self.images_all[idx_shuffle]
+
+        # === initialize synthetic images ===
+        if self.image_syn is None or self.label_syn is None:
+            self.image_syn = torch.randn(
+                size=(
+                    dataset_related_params.num_classes * RoCoFed_params["img_per_class"],
+                    RoCoFed_params["color_ch"],
+                    RoCoFed_params["im_dim"][0],
+                    RoCoFed_params["im_dim"][1],
+                ),
+                dtype=torch.float,
+                requires_grad=True,
+                device=common_params.device,
+            )
+            # === 修改点1: 强制使用真实数据初始化，移除train_init选项 ===
+            # if RoCoFed_params["train_init"]:
+            for c in range(dataset_related_params.num_classes):
+                if len(self.indices_class[c]) >= RoCoFed_params["img_per_class"]:
+                    self.image_syn.data[
+                    c * RoCoFed_params["img_per_class"]: (c + 1)
+                                                    * RoCoFed_params["img_per_class"]
+                    ] = get_images(c, RoCoFed_params["img_per_class"]).detach().data
+            # === 新增: 强制真实数据初始化完成 ===
+            self.label_syn = torch.tensor(
+                [(np.ones(RoCoFed_params["img_per_class"]) * i).tolist() for i in range(dataset_related_params.num_classes)],
+                dtype=torch.long,
+                requires_grad=False,
+                device=common_params.device,
+            ).view(-1)
+
+        # === pre-prepare training ===
+        optimizer_img = optim.SGD([self.image_syn, ],
+                                lr=RoCoFed_params["train_syn_lr"],
+                                momentum=RoCoFed_params["train_syn_momentum"])
+        optimizer_img.zero_grad()
+
+        # === training synthetic image ===
+        for epoch in range(RoCoFed_params["train_syn_epochs"]):
+            # === 修改点2: 使用模型扰动而不是重置权重 ===
+            # if hasattr(self,"net"):
+            #     self.net.reset_weights()
+            #     net = self.net
+            # else:
+            #     self.net = syn_model_initialization()
+            #     net = self.net
+            
+            # === 新增: 从全局模型采样扰动版本 ===
+            # sample_model = random_pertube(self.global_model, self.rho)
+            # 由于当前代码结构没有global_model和rho，暂时使用原有模型但改为eval模式
+            if hasattr(self,"net"):
+                net = self.net
+            else:
+                self.net = syn_model_initialization()
+                net = self.net
+            net.eval()  # 新增: 改为eval模式模拟第二种方法
+            # === 新增结束 ===
+
+            # === 修改点3: 移除参数冻结，因为第二种方法没有这个操作 ===
+            # net.train()
+            # for param in list(net.parameters()):
+            #     param.requires_grad = False
+
+            loss = torch.tensor(0.0).to(common_params.device)
+
+            for c in range(dataset_related_params.num_classes):
+                if c not in self.trainable_classes:
+                    continue
+                img_real = get_images(c, self.local_dist[c])
+                img_syn = self.image_syn[c * RoCoFed_params["img_per_class"]:
+                                        (c + 1) * RoCoFed_params["img_per_class"]].reshape(
+                    RoCoFed_params["img_per_class"],
+                    RoCoFed_params["color_ch"],
+                    RoCoFed_params["im_dim"][0],
+                    RoCoFed_params["im_dim"][1],
+                )
+
+                if RoCoFed_params["dsa"]:
+                    seed = int(time.time() * 1000) % 100000
+                    img_real = DiffAugment(img_real, dsa_strategy, seed=seed, param=dsa_param)
+                    img_syn = DiffAugment(img_syn, dsa_strategy, seed=seed, param=dsa_param)
+
+                # === 修改点4: 增加logits匹配损失 ===
+                # output_real = net.embed(img_real).detach()
+                # output_syn = net.embed(img_syn)
+                # loss += torch.sum((torch.mean(output_real, dim=0) - torch.mean(output_syn, dim=0)) ** 2)
+                
+                # === 新增: 同时匹配特征和logits ===
+                real_feature = net.embed(img_real).detach()
+                synthetic_feature = net.embed(img_syn)
+                real_logits = net(img_real).detach()  # 新增: 获取真实图像的logits
+                synthetic_logits = net(img_syn)       # 新增: 获取合成图像的logits
+                
+                # 特征匹配损失
+                loss += torch.sum((torch.mean(real_feature, dim=0) - torch.mean(synthetic_feature, dim=0)) ** 2)
+                # 新增: logits匹配损失
+                loss += torch.sum((torch.mean(real_logits, dim=0) - torch.mean(synthetic_logits, dim=0)) ** 2)
+                # === 新增结束 ===
+
+            if loss:
+                optimizer_img.zero_grad()
+                loss.backward()
+                optimizer_img.step()
+
+                # if epoch == RoCoFed_params["train_syn_epochs"] - 1:
+                #     print(f"Client: {self._id}, "
+                #           f"Epoch: {epoch + 1}, "
+                #           f"Synthetic Loss: {loss / len(self.trainable_classes): .4f}")
+
+        # === return trainable synthetic images ===
+        result = (
+            copy.deepcopy(self.image_syn.detach()),
+            copy.deepcopy(self.label_syn.detach()),
+        )
+
+        # === crop results to include only trainable classes ===
+        result0_trim = torch.empty(0, dtype=torch.float32, device=common_params.device)
+        result1_trim = torch.empty(0, dtype=torch.long, device=common_params.device)
+        for c in self.trainable_classes:
+            result0_tensor = result[0][c * RoCoFed_params["img_per_class"]: (c + 1) * RoCoFed_params["img_per_class"]]
+            result1_tensor = result[1][c * RoCoFed_params["img_per_class"]: (c + 1) * RoCoFed_params["img_per_class"]]
+            # === Concatenate the tensor along a single dimension ===
+            result0_trim = torch.cat((result0_trim, result0_tensor), dim=0)
+            result1_trim = torch.cat((result1_trim, result1_tensor), dim=0)
+
+        if RoCoFed_params["syn_visualization"]:
+            localtime = self.create_time
+            if len(result0_trim):
+                mean = []
+                std = []
+                if dataset_related_params.dataset.lower() == 'cifar10':
+                    mean = [0.4914, 0.4822, 0.4465]
+                    std = [0.2023, 0.1994, 0.2010]
+                elif dataset_related_params.dataset.lower() == 'cifar20':
+                    mean = [0.5071, 0.4867, 0.4408]
+                    std = [0.2675, 0.2565, 0.2761]
+                elif dataset_related_params.dataset.lower() == 'tinyimagenet':
+                    mean = [0.4802, 0.4481, 0.3975]
+                    std = [0.2302, 0.2265, 0.2262]
+                saved_syn_dir = os.path.join(f"saved_results/{dataset_related_params.dataset}/syn_images/"
+                                            f"{localtime[1]:02}{localtime[2]:02}{localtime[3]:02}{localtime[4]:02}",
+                                            common_params.defense_method.lower())
+                if not os.path.exists(saved_syn_dir):
+                    os.makedirs(saved_syn_dir)
+                save_syn_name = os.path.join(saved_syn_dir, f'{self._id}.png')
+
+                image_syn_vis = copy.deepcopy(result0_trim.detach().cpu())
+                for ch in range(RoCoFed_params["color_ch"]):
+                    image_syn_vis[:, ch] = image_syn_vis[:, ch] * std[ch] + mean[ch]
+                image_syn_vis[image_syn_vis < 0] = 0.0
+                image_syn_vis[image_syn_vis > 1] = 1.0
+                save_image(image_syn_vis, save_syn_name, nrow=RoCoFed_params["img_per_class"])
+                
+        return result0_trim, result1_trim
