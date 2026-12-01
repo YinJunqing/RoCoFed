@@ -14,16 +14,15 @@ from utils.RoCoFed_utils import load_window_data, S_bar_to_pil_torchvision, trai
 class Client_Delivery:
     """"""
 
-    def __init__(self, client_id, update, loss_vector, features, probs, acc):
+    def __init__(self, client_id, update, loss_vector, features, probs):
         self.client_id = client_id
-        self.update_vector = update.cpu()
         self.loss_vector = loss_vector.detach().cpu()
         self.avg_loss = self.loss_vector.mean().item()
         self.feature_distribution = features.detach().cpu()
         self.prediction_distribution = probs.detach().cpu()
-        self.acc = acc
-        self.update_norm = torch.norm(self.update_vector).item()
-        self.raw_metrics = {'loss': self.avg_loss, 'update_sim': 0.0, 'feature_dist': 0.0, 'behavior_div': 0.0, 'acc': self.acc, 'norm': self.update_norm}
+        # Keep the original CPU norm reduction used by elite clipping.
+        self.update_norm = torch.norm(update.detach().cpu()).item()
+        self.raw_metrics = {'loss': self.avg_loss, 'feature_dist': 0.0, 'behavior_div': 0.0}
         self.trust_score = 0.0
 
 class RoCoFed:
@@ -38,10 +37,15 @@ class RoCoFed:
             if common_params.Ablation_type == 'w.NC-AGG':
                 self.trusted_data = config['proxy_data'].tensors
             else:
-                self.trusted_data = load_window_data()
+                # Stage2 uses only the fixed per-class subset on the GPU.
+                self.trusted_data = load_window_data(map_location='cpu')
         self.condensed_model_trained = None
         self.sample_per_class = 5
         self.client_deliveries = []
+        self._pure_cache_key = None
+        self._pure_cache = None
+        self._class_masks_key = None
+        self._class_masks = None
         self.hook_handle = None
         self.extracted_features = None
         self.sta_mask = config['sta_mask']
@@ -74,6 +78,14 @@ class RoCoFed:
         trusted_data = (S_bar, y_bar)
         if common_params.data_attack_method in ['Static_LabFlp', 'Dynamic_LabFlp']:
             eva_rectify_performance(y_bar.to(self.device), y_bar_clean.to(self.device), y_bar_polluted.to(self.device))
+        if common_params.data_attack_method == 'FADP':
+            # Simulation-only diagnostic: never used by rectification or training.
+            changed = y_bar_polluted != y_bar_clean
+            n_changed = int(changed.sum().item())
+            restored = int(((y_bar == y_bar_clean) & changed).sum().item())
+            logging.info('FADP rectification round=%s changed=%s restored=%s rate=%s',
+                         round, n_changed, restored,
+                         f'{restored / n_changed:.6f}' if n_changed else 'N/A')
         if round < self.syn_delta:
             condensed_model_trained = net
         else:
@@ -96,6 +108,11 @@ class RoCoFed:
 
     def _extract_pure_dataset(self):
         S_trusted, y_trusted = self.trusted_data
+        cache_key = (id(S_trusted), S_trusted._version, id(y_trusted),
+                     y_trusted._version, self.seed, self.sample_per_class,
+                     str(self.device))
+        if cache_key == self._pure_cache_key:
+            return self._pure_cache
         g_cpu = torch.Generator()
         g_cpu.manual_seed(self.seed + 123)
         indices_to_keep = []
@@ -106,7 +123,20 @@ class RoCoFed:
             perm = torch.randperm(len(c_indices), generator=g_cpu)[:n_samples]
             indices_to_keep.append(c_indices[perm])
         final_indices = torch.cat(indices_to_keep)
-        return (S_trusted[final_indices], y_trusted[final_indices])
+        self._pure_cache = (S_trusted[final_indices].to(self.device),
+                            y_trusted[final_indices].to(self.device))
+        self._pure_cache_key = cache_key
+        return self._pure_cache
+
+    def _get_class_masks(self, y_pure):
+        cache_key = (id(y_pure), y_pure._version, str(y_pure.device))
+        if cache_key != self._class_masks_key:
+            y_pure_cpu = y_pure.cpu()
+            # Preserve class order, sample order and each original mean reduction.
+            self._class_masks = [(label.item(), y_pure_cpu == label)
+                                 for label in torch.unique(y_pure_cpu)]
+            self._class_masks_key = cache_key
+        return self._class_masks
 
     def _hook_fn(self, module, input, output):
         self.extracted_features = input[0]
@@ -125,14 +155,12 @@ class RoCoFed:
             outputs = model(S)
             loss_vec = criterion(outputs, y)
             probs = F.softmax(outputs, dim=1)
-            preds = probs.argmax(dim=1)
-            correct = (preds == y).sum().item()
-            acc = correct / y.size(0)
             features = self.extracted_features
         handle.remove()
         self.extracted_features = None
-        return (loss_vec, features, probs, acc)
+        return (loss_vec, features, probs)
 
+    @torch.no_grad()
     def _apply_update_tensor_to_model(self, model, update_tensor, base_state_dict=None):
         ptr = 0
         model_state = model.state_dict()
@@ -147,7 +175,8 @@ class RoCoFed:
                 if 'running_var' in key:
                     model_state[key].clamp_(min=0)
             ptr += numel
-        model.load_state_dict(model_state)
+        # state_dict tensors share parameter/buffer storage; the updates above
+        # already changed this private work model. No self-copy is necessary.
 
     def _phase0_prepare(self, updates, global_model):
         S_pure, y_pure = self._extract_pure_dataset()
@@ -156,46 +185,20 @@ class RoCoFed:
         logging.info(f'Pure Dataset constructed: {S_pure.shape}')
         temp_net = copy.deepcopy(global_model)
         temp_net.to(self.device)
-        temp_net.train()
-        temp_net.zero_grad()
-        criterion = nn.CrossEntropyLoss()
-        output_s = temp_net(S_pure)
-        loss_s = criterion(output_s, y_pure)
-        loss_s.backward()
-        server_vec_parts = []
-        name_to_param = dict(temp_net.named_parameters())
-        name_to_buffer = dict(temp_net.named_buffers())
-        for key in temp_net.state_dict().keys():
-            if key in name_to_param:
-                param = name_to_param[key]
-                if param.grad is not None:
-                    server_vec_parts.append(-param.grad.view(-1))
-                else:
-                    server_vec_parts.append(torch.zeros_like(param).view(-1))
-            elif key in name_to_buffer:
-                buffer = name_to_buffer[key]
-                server_vec_parts.append(torch.zeros_like(buffer).view(-1))
-            else:
-                curr_val = temp_net.state_dict()[key]
-                server_vec_parts.append(torch.zeros_like(curr_val).view(-1))
-        server_update_vec = torch.cat(server_vec_parts).detach().cpu()
-        inverted_mask = 1 - self.sta_mask
-        stat_parts = server_update_vec * inverted_mask
-        is_aligned = (torch.norm(stat_parts) == 0).item()
-        if not is_aligned:
-            nonzero_indices = torch.nonzero(stat_parts)
+        # The old reference backward fed only t2, which is not used by the
+        # final t1/t3/t4 score. Do not train or accumulate gradients here.
         self.client_deliveries = []
-        global_weights = copy.deepcopy(global_model.state_dict())
+        global_weights = global_model.state_dict()
         logging.info('Processing client updates...')
         for i, update_tensor in enumerate(updates):
             temp_net.load_state_dict(global_weights)
             self._apply_update_tensor_to_model(temp_net, update_tensor)
-            loss_vec, feats, probs, acc = self._get_inference_metrics(temp_net, S_pure, y_pure)
-            delivery = Client_Delivery(i, update_tensor, loss_vec, feats, probs, acc)
+            loss_vec, feats, probs = self._get_inference_metrics(temp_net, S_pure, y_pure)
+            delivery = Client_Delivery(i, update_tensor, loss_vec, feats, probs)
             self.client_deliveries.append(delivery)
-        return (S_pure, y_pure, server_update_vec)
+        return (S_pure, y_pure, temp_net)
 
-    def _phase1_prepare_temp_model(self, updates, global_model, S_pure, y_pure):
+    def _phase1_prepare_temp_model(self, updates, global_model, S_pure, y_pure, temp_net=None):
         sorted_deliveries = sorted(self.client_deliveries, key=lambda x: x.avg_loss)
         n_clients = len(sorted_deliveries)
         top_k = self.num_elite
@@ -213,35 +216,27 @@ class RoCoFed:
         logging.info(f'Update Clipping Threshold (Max Elite Norm): {clipping_threshold:.4f}')
         elite_updates_stack = torch.stack([updates[cid] for cid in elite_ids])
         avg_update_tensor = elite_updates_stack.mean(dim=0)
-        temp_net = copy.deepcopy(global_model)
-        temp_net.to(self.device)
+        if temp_net is None:
+            temp_net = copy.deepcopy(global_model).to(self.device)
+        else:
+            # Reuse the client-evaluation model, resetting every parameter and
+            # BatchNorm buffer before applying the unchanged elite mean.
+            temp_net.load_state_dict(global_model.state_dict())
         self._apply_update_tensor_to_model(temp_net, avg_update_tensor)
-        _, temp_feats, temp_probs, _ = self._get_inference_metrics(temp_net, S_pure, y_pure)
+        _, temp_feats, temp_probs = self._get_inference_metrics(temp_net, S_pure, y_pure)
         return (temp_feats.detach().cpu(), temp_probs.detach().cpu(), clipping_threshold)
 
-    def _phase2_calculate_raw_metrics(self, server_update_vec, temp_feats, temp_probs, y_pure):
-        if torch.isnan(server_update_vec).any():
-            logging.error('!!! [CRITICAL] Server Update Vector contains NaN !!!')
-        y_pure_cpu = y_pure.cpu()
-        unique_labels = torch.unique(y_pure_cpu)
+    def _phase2_calculate_raw_metrics(self, temp_feats, temp_probs, y_pure):
+        class_masks = self._get_class_masks(y_pure)
         temp_centroids = {}
-        for label in unique_labels:
-            mask = y_pure_cpu == label
+        for label, mask in class_masks:
             if mask.sum() > 0:
-                temp_centroids[label.item()] = temp_feats[mask].mean(dim=0)
+                temp_centroids[label] = temp_feats[mask].mean(dim=0)
             else:
-                temp_centroids[label.item()] = torch.zeros(temp_feats.shape[1])
+                temp_centroids[label] = torch.zeros(temp_feats.shape[1])
         for i, delivery in enumerate(self.client_deliveries):
-            client_update_vector = delivery.update_vector * self.sta_mask
-            cos = F.cosine_similarity(client_update_vector.unsqueeze(0), server_update_vec.unsqueeze(0)).item()
-            if np.isnan(cos):
-                logging.error(f'!!! Client {delivery.client_id} Cosine Sim is NaN.')
-                cos = -1.0
-            delivery.raw_metrics['update_sim'] = cos
             class_dists = []
-            for label in unique_labels:
-                l_item = label.item()
-                mask = y_pure_cpu == label
+            for l_item, mask in class_masks:
                 if mask.sum() > 0:
                     client_centroid = delivery.feature_distribution[mask].mean(dim=0)
                     target_centroid = temp_centroids[l_item]
@@ -257,11 +252,8 @@ class RoCoFed:
 
     def _phase3_score_and_aggregate(self, updates, clipping_threshold):
         losses = np.array([d.raw_metrics['loss'] for d in self.client_deliveries])
-        update_sims = np.array([d.raw_metrics['update_sim'] for d in self.client_deliveries])
         feature_dists = np.array([d.raw_metrics['feature_dist'] for d in self.client_deliveries])
         behavior_divs = np.array([d.raw_metrics['behavior_div'] for d in self.client_deliveries])
-        accs = np.array([d.raw_metrics['acc'] for d in self.client_deliveries])
-        norms = np.array([d.raw_metrics['norm'] for d in self.client_deliveries])
         logging.info('=' * 115)
         logging.info('RAW METRICS (Before Normalization):')
         logging.info(f"{'Client':<6} {'Loss':<12} {'FeatDist':<12} {'KL_Div':<12}")
@@ -276,12 +268,6 @@ class RoCoFed:
         except Exception as e:
             logging.error(f'Error in T1 calculation: {e}')
             t1 = np.ones_like(losses) / len(losses)
-        rho = np.maximum(update_sims, 0)
-        sum_rho = np.sum(rho)
-        if sum_rho > 1e-09:
-            t2 = rho / sum_rho
-        else:
-            t2 = np.ones_like(rho) / len(rho)
         try:
             scaled_dist = -self.alpha * feature_dists
             scaled_dist_stable = scaled_dist - np.max(scaled_dist)
@@ -298,25 +284,6 @@ class RoCoFed:
         except Exception as e:
             logging.error(f'Error in T4 calculation: {e}')
             t4 = np.ones_like(behavior_divs) / len(behavior_divs)
-        try:
-            scaled_acc = self.gamma * accs
-            scaled_acc_stable = scaled_acc - np.max(scaled_acc)
-            exp_s5 = np.exp(scaled_acc_stable)
-            t5 = exp_s5 / (np.sum(exp_s5) + 1e-09)
-        except Exception as e:
-            logging.error(f'Error in T5 calculation: {e}')
-            t5 = np.ones_like(accs) / len(accs)
-        try:
-            min_norm = np.min(norms)
-            max_norm = np.max(norms)
-            if max_norm - min_norm < 1e-09:
-                t6 = np.ones_like(norms) / len(norms)
-            else:
-                min_max_score = (norms - max_norm) / (max_norm - min_norm)
-                t6 = min_max_score / (np.sum(min_max_score) + 1e-09)
-        except Exception as e:
-            logging.error(f'Error in T6 calculation: {e}')
-            t6 = np.ones_like(norms) / len(norms)
         t_sum = (RoCoFed_params['weight1'] * t1 + RoCoFed_params['weight2'] * t3 + RoCoFed_params['weight3'] * t4) / (RoCoFed_params['weight1'] + RoCoFed_params['weight2'] + RoCoFed_params['weight3'])
         final_weights = t_sum / (np.sum(t_sum) + 1e-09)
         for i in range(len(self.client_deliveries)):
@@ -372,8 +339,9 @@ class RoCoFed:
             logging.error(f'!!! [CRITICAL] Round {round}: Input updates contain NaN/Inf!')
             raise ValueError(f'Round {round}: TE_AGG received NaN/Inf in updates!')
         logging.info('Starting TE_AGG Phase...')
-        S_pure, y_pure, server_update_vec = self._phase0_prepare(updates, global_model)
-        temp_feats, temp_probs, clipping_threshold = self._phase1_prepare_temp_model(updates, global_model, S_pure, y_pure)
-        self._phase2_calculate_raw_metrics(server_update_vec, temp_feats, temp_probs, y_pure)
+        S_pure, y_pure, temp_net = self._phase0_prepare(updates, global_model)
+        temp_feats, temp_probs, clipping_threshold = self._phase1_prepare_temp_model(updates, global_model, S_pure, y_pure, temp_net=temp_net)
+        del temp_net
+        self._phase2_calculate_raw_metrics(temp_feats, temp_probs, y_pure)
         aggregated_update = self._phase3_score_and_aggregate(updates, clipping_threshold)
         return aggregated_update

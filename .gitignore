@@ -10,3 +10,21 @@ log_*/
 # Runtime outputs
 fl_recipe/results/
 fl_recipe/saved_results/
+
+# Machine-local configuration, environments and generated artifacts
+.rocofed.local.json
+.venv/
+venv/
+fedlab/
+data/
+*.log
+*.out
+*.log.*
+*.out.*
+*.pt
+*.pth
+experiment_runs/
+log/
+fl_recipe/saved_results*/
+fl_recipe/stage1_sensitivity_20261018/
+fl_recipe/weight_lr005_20261105/

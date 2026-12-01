@@ -185,6 +185,10 @@ class TinyImageNetDataset(Dataset):
         self.targets = self.targets.cpu()
         return self
 if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description='Inspect a prepared Tiny-ImageNet directory')
+    parser.add_argument('--data-root', required=True)
+    args = parser.parse_args()
     transform_train = transforms.Compose([transforms.Resize(64), transforms.RandomCrop(64, padding=4), transforms.RandomHorizontalFlip(), transforms.ToTensor(), transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])])
-    tiny_imagenet_train = TinyImageNetDataset(root_dir='/home/data/datasets/tinyimagenet', mode='train', transform=transform_train)
-    tiny_imagenet_test = TinyImageNetDataset(root_dir='/home/data/datasets/tinyimagenet', mode='val')
+    tiny_imagenet_train = TinyImageNetDataset(root_dir=args.data_root, mode='train', transform=transform_train)
+    tiny_imagenet_test = TinyImageNetDataset(root_dir=args.data_root, mode='val')

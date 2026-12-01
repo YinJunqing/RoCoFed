@@ -1,0 +1,106 @@
+{
+  "dataset": "cifar100",
+  "defense": "FedLAW",
+  "torch": "2.11.0+cu130",
+  "cuda": "13.0",
+  "common": {
+    "n_clients": 50,
+    "n_participants": 50,
+    "device": "cuda:0",
+    "device_ids": "0",
+    "defense_method": "FedLAW",
+    "data_attack_method": "Static_LabFlp",
+    "model_attack_method": "min_max",
+    "attack_mode": "fix_frequency",
+    "attack_frequency": 1,
+    "mal_ratio": 0.5,
+    "attacker_knowledge": "agr_updates",
+    "batch_size": 64,
+    "total_rounds": 410,
+    "print_eval_step": 1,
+    "record_net_step": 100,
+    "warmup_rounds": 0.5,
+    "lr_decay": 0.998,
+    "reuse_synthetic_data": false,
+    "reuse_global_model": false,
+    "MIN_SAMPLES_THRESHOLD": 32,
+    "stage_num": 2,
+    "Ablation_type": "none"
+  },
+  "dataset_params": {
+    "dataset": "cifar100",
+    "num_classes": 20,
+    "dataset_path": "<DATASET_ROOT>",
+    "seed": 302561,
+    "dirichlet_alpha": 0.5
+  },
+  "rocofed": {
+    "img_per_class": 10,
+    "color_ch": 3,
+    "im_dim": [
+      32,
+      32
+    ],
+    "train_init": true,
+    "train_batch_size": 32,
+    "train_syn_lr": 1.0,
+    "train_syn_momentum": 0.5,
+    "train_syn_epochs": 700,
+    "dsa": true,
+    "syn_visualization": false,
+    "syn_delta": 5,
+    "server_epochs": 200,
+    "lr_decay_round": 0,
+    "local_lr": 0.02,
+    "local_lr_decay": 0.99,
+    "decay_step": 1,
+    "momentum": 0.9,
+    "weight_decay": 0.0005,
+    "ratio_elite": 0.2,
+    "ratio_candidate": 0.4,
+    "alpha": 1.0,
+    "beta": 1.0,
+    "gamma": 5.0,
+    "weight1": 1,
+    "weight2": 1,
+    "weight3": 1
+  },
+  "client": {
+    "epochs": 2,
+    "lr": 0.01,
+    "momentum": 0.9,
+    "weight_decay": 0.0005
+  },
+  "fltrust": {
+    "iid": 1,
+    "pub_size": 100,
+    "alpha": 1
+  },
+  "bant": {
+    "trial_size": 500,
+    "iid": 1,
+    "momentum_beta": 0.5,
+    "all_zero_beta": 0.001
+  },
+  "fedlaw": {
+    "alpha": 0.01,
+    "beta": 0.0001,
+    "sparsity_start_round": 8,
+    "sparsity_end_round": 50,
+    "final_active_ratio": null,
+    "weight_cap": null,
+    "weight_bound_slack": 0.05,
+    "gram_diagonal": 1e-06
+  },
+  "executed_rounds": [
+    1
+  ],
+  "reference_sha256": "7aecade8808306d14b96144de55a85ad985cbf2c61f111682d25d2a63b52944e",
+  "meter_sha256": "2cfd1a5d99811c3af05cadd359fc4799a1cfb32829f0adf0171e7cf20c27d97a",
+  "scope": "Server.aggregate_updates; FedLAW additionally records prepare_fedlaw_probe separately. Excludes all client passes, attack construction, initialization and final evaluation.",
+  "runtime": "CUDA synchronize; perf_counter; CUDA synchronize. Sum non-overlapping server phase durations.",
+  "peak": "Absolute per-phase PyTorch max_memory_allocated /2**30 GiB; maximum across server phases, never sum.",
+  "energy": "NVML cumulative mJ delta /1000 J, sum across server phases; board energy including idle, excludes CPU/RAM and all client-pass intervals.",
+  "aggregate_only_compatibility": "aggregate_only metrics have the identical Server.aggregate_updates boundary used by the previous seven-defense table.",
+  "isolation": "No foreign compute or graphics processes; reuse original NVML 20ms guard; observed isolation, not OS-enforced reservation."
+}

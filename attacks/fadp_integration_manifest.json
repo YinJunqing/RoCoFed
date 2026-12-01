@@ -1,0 +1,17 @@
+{
+  "archive_sha256": "93c38101cf73b4195dff4fc8bb2d75627bc9c7c4efc09b1b85a869977a64b80b",
+  "source": "rocofed_stage1_FADP_implemented.tar.gz",
+  "fadp_module_sha256": "70abb76543bb3a51f1f07a94e0f23089b9db24c8a309e0bbe7d565277c7f0f16",
+  "stage1_branch_ast_sha256": "06cc6cef7a753aa70229188d2c466bb96a7fd43085191883e93bb36fdcc23b7d",
+  "checks": {
+    "fadp_module_bytes_identical": true,
+    "stage1_branch_ast_identical": true,
+    "all_7_fadp_argument_nodes_identical": true,
+    "existing_argument_nodes_unchanged": true,
+    "existing_constructor_and_training_branches_unchanged": true,
+    "at_syn_only_adds_fadp_diagnostic": true
+  },
+  "preserved": "No baseline defaults/Stage2/TAMP/FedLAW/BANT/client synthesis changes",
+  "compatibility": "Frozen non-adaptive FLOPs snapshots also exclude inactive fadp_* CLI declarations",
+  "validation_scope": "See server integration report for actual tests; no complete scientific FL run implied"
+}

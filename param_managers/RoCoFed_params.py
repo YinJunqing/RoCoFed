@@ -9,7 +9,7 @@ def _register_synthesis_params(parser):
     parser.add_argument('--train_batch_size', type=int, default=32)
     parser.add_argument('--train_syn_lr', type=float, default=1.0)
     parser.add_argument('--train_syn_momentum', type=float, default=0.5)
-    parser.add_argument('--train_syn_epochs', type=int, default=500)
+    parser.add_argument('--train_syn_epochs', type=int, default=700)
     parser.add_argument('--dsa', type=bool, default=True)
     parser.add_argument('--syn_visualization', type=bool, default=False)
     parser.add_argument('--syn_delta', type=int, default=5)
@@ -26,8 +26,8 @@ def _register_server_training_params(parser):
 
 
 def _register_te_agg_params(parser):
-    parser.add_argument('--ratio_elite', type=float, default=0.3)
-    parser.add_argument('--ratio_candidate', type=float, default=0.7)
+    parser.add_argument('--ratio_elite', type=float, default=0.2)
+    parser.add_argument('--ratio_candidate', type=float, default=0.4)
     parser.add_argument('--alpha', type=float, default=1.0)
     parser.add_argument('--beta', type=float, default=1.0)
     parser.add_argument('--gamma', type=float, default=5.0)

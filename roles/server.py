@@ -10,6 +10,8 @@ from collections import OrderedDict
 from colorama import Fore, Style
 from models.builders.global_model import net_initialization
 from param_managers.common_params import common_params
+from param_managers.bant_params import bant_params
+from param_managers.fedlaw_params import fedlaw_params
 from param_managers.fltrust_params import fltrust_params
 from param_managers.RoCoFed_params import RoCoFed_params
 from torch.utils.data import Dataset, DataLoader, sampler
@@ -21,6 +23,8 @@ from agr_methods.FedRoLA import FedRoLA_LASI, FedRoLA_PCSI
 from agr_methods.lasa import lasa
 from agr_methods.DP_BREM import DP_BREM
 from agr_methods.RoCoFed import RoCoFed
+from agr_methods.bant import BANT
+from agr_methods.fedlaw import FedLAW
 random.seed(0)
 init()
 
@@ -52,10 +56,32 @@ class Server:
         self.mask_sta = create_statistics_mask(net.state_dict())
         self.exclude_list = []
         self.proxy_dataset = proxy_dataset
-        if common_params.defense_method == 'fltrust':
+        if common_params.defense_method in ['fltrust', 'BANT']:
             self.pub_loader = self.get_train(self.pub_dataset)
         else:
             self.pub_loader = None
+        if common_params.defense_method == 'BANT':
+            self.bant = BANT(
+                momentum_beta=bant_params['momentum_beta'],
+                all_zero_beta=bant_params['all_zero_beta'],
+            )
+        else:
+            self.bant = None
+        if common_params.defense_method == 'FedLAW':
+            self.fedlaw = FedLAW(
+                alpha=fedlaw_params['alpha'],
+                beta=fedlaw_params['beta'],
+                sparsity_start_round=fedlaw_params['sparsity_start_round'],
+                sparsity_end_round=fedlaw_params['sparsity_end_round'],
+                final_active_ratio=fedlaw_params['final_active_ratio'],
+                weight_cap=fedlaw_params['weight_cap'],
+                weight_bound_slack=fedlaw_params['weight_bound_slack'],
+                malicious_ratio=common_params.mal_ratio,
+                gram_diagonal=fedlaw_params['gram_diagonal'],
+            )
+        else:
+            self.fedlaw = None
+        self._pending_fedlaw_server_ms = 0.0
         if common_params.defense_method == 'fldetector':
             self.fldetector = FLDetector(nworkers=common_params.n_participants, nbyz=common_params.n_participants * common_params.mal_ratio)
         else:
@@ -107,6 +133,15 @@ class Server:
             self.ben_client_ids = self.participants
             self.mal_client_ids = []
             self.mal_list = []
+        if self.current_round in self.attack_rounds and not self.mal_client_ids:
+            warning = (
+                f'[AttackSkipped] Round {self.current_round} is configured as an '
+                'attack round, but no malicious client was selected. Treating it '
+                'as a safe round.'
+            )
+            print(f'{Fore.YELLOW}{warning}{Style.RESET_ALL}')
+            logging.warning(warning)
+            self.attack_rounds.remove(self.current_round)
         self.idx_to_cid = self.ben_client_ids + self.mal_client_ids
         print(f"{Fore.RED}Adversary List: {self.adversary_list}{Style.RESET_ALL}, {Fore.RED}Malicious Participants' id: {self.mal_client_ids}{Style.RESET_ALL}, {Fore.GREEN}Benign Participants' id: {self.ben_client_ids}{Style.RESET_ALL}, {Fore.RED}Malicious Indexes: {self.mal_list}{Style.RESET_ALL}")
 
@@ -151,8 +186,19 @@ class Server:
         self.idx_to_cid = dict()
         self.mal_list = []
 
-    def aggregate_updates(self, updates, client_data_dict, updates_wo_stats=None):
-        self.communication_cost(updates, common_params.n_participants)
+    def aggregate_updates(self, updates, client_data_dict, updates_wo_stats=None,
+                          fedlaw_probe_updates=None, fedlaw_probe_losses=None):
+        if common_params.defense_method == 'FedLAW':
+            self.communication_cost(
+                updates, common_params.n_participants,
+                method='FedLAW', round_trips=2,
+            )
+        elif common_params.defense_method == 'BANT':
+            self.communication_cost(
+                updates, common_params.n_participants, method='BANT'
+            )
+        else:
+            self.communication_cost(updates, common_params.n_participants)
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         start_time = time.perf_counter()
@@ -193,6 +239,39 @@ class Server:
             net.load_state_dict(self.net.state_dict())
             global_update = fltrust(net, self.pub_loader, updates, self.current_round, self.mask_sta)
             global_update = global_update * fltrust_params.alpha
+        elif common_params.defense_method == 'BANT':
+            trial_batches = list(self.pub_loader)
+            server_loss = self._evaluate_loss(self.net, trial_batches)
+            client_losses = []
+            for update in updates:
+                candidate_net = copy.deepcopy(self.net)
+                self._apply_flat_update(candidate_net, update)
+                client_losses.append(self._evaluate_loss(candidate_net, trial_batches))
+            global_update = self.bant.aggregate(
+                updates=updates,
+                client_ids=self.idx_to_cid,
+                server_loss=server_loss,
+                client_losses=client_losses,
+            )
+            logging.info(
+                f'[BANT] Round {self.current_round} | Server loss: '
+                f'{server_loss:.6f} | Trust scores: '
+                f'{self.bant.last_scores.tolist()}'
+            )
+        elif common_params.defense_method == 'FedLAW':
+            if fedlaw_probe_updates is None or fedlaw_probe_losses is None:
+                raise ValueError('FedLAW requires its second client-update pass.')
+            global_update = self.fedlaw.aggregate(
+                updates=updates,
+                probe_updates=fedlaw_probe_updates,
+                probe_losses=fedlaw_probe_losses,
+                client_ids=self.idx_to_cid,
+                round_number=self.current_round,
+            )
+            logging.info(
+                f'[FedLAW] Round {self.current_round} | Aggregation weights: '
+                f'{self.fedlaw.last_weights.tolist()}'
+            )
         elif common_params.defense_method == 'lasa':
             net = copy.deepcopy(self.net)
             net.load_state_dict(self.net.state_dict())
@@ -236,8 +315,8 @@ class Server:
             if common_params.Ablation_type == 'w.AT-SYN':
                 global_update = avg(updates)
             else:
-                net = copy.deepcopy(self.net)
-                global_update = self.RoCoFed.TE_AGG(updates=updates, global_model=net, round=self.current_round)
+                # TE_AGG uses a private work model and only reads this baseline.
+                global_update = self.RoCoFed.TE_AGG(updates=updates, global_model=self.net, round=self.current_round)
         else:
             raise ValueError(f'Unknown Defense Method: {common_params.defense_method}')
         if skip:
@@ -259,7 +338,10 @@ class Server:
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         end_time = time.perf_counter()
-        duration_ms = (end_time - start_time) * 1000
+        duration_ms = (
+            (end_time - start_time) * 1000 + self._pending_fedlaw_server_ms
+        )
+        self._pending_fedlaw_server_ms = 0.0
         if not skip:
             logging.info(f'[CompCost] Round {self.current_round} | Method: {common_params.defense_method} | Time: {duration_ms:.4f} ms')
         else:
@@ -267,13 +349,115 @@ class Server:
         self.idx_to_cid = dict()
         self.mal_list = []
 
-    def communication_cost(self, updates, n_participants):
-        uplink_elements = updates.nelement()
-        downlink_elements = uplink_elements / n_participants
+    def communication_cost(self, updates, n_participants, method='Avg',
+                           round_trips=1):
+        uplink_elements = updates.nelement() * round_trips
+        downlink_elements = updates.nelement() / n_participants * round_trips
         element_size = updates.element_size()
         uplink_mb = uplink_elements * element_size / (1024 * 1024)
         downlink_mb = downlink_elements * element_size / (1024 * 1024)
-        logging.info(f'[CommCost] Method: Avg | Uplink: {uplink_mb:.4f} MB | Downlink: {downlink_mb:.4f} MB')
+        logging.info(f'[CommCost] Method: {method} | Uplink: {uplink_mb:.4f} MB | Downlink: {downlink_mb:.4f} MB')
+
+    def prepare_fedlaw_probe(self, updates):
+        """Build FedLAW's temporary model and account only for server work."""
+        if self.fedlaw is None:
+            raise RuntimeError('FedLAW is not enabled.')
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        start_time = time.perf_counter()
+        probe_update = self.fedlaw.provisional_update(updates, self.idx_to_cid)
+        probe_net = copy.deepcopy(self.net)
+        self._apply_flat_update(probe_net, probe_update)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        self._pending_fedlaw_server_ms = (time.perf_counter() - start_time) * 1000
+        return probe_net
+
+    def get_fedlaw_probe_updates(self, probe_net):
+        """Run FedLAW's second client pass for benign participants."""
+        return self._get_updates_from_model(
+            self.ben_client_ids, probe_net, return_losses=True, phase='FedLAW probe'
+        )
+
+    def get_fedlaw_mal_updates(self, probe_net):
+        """Obtain honest-reference updates for limited-knowledge attackers."""
+        return self._get_updates_from_model(
+            self.mal_client_ids, probe_net,
+            return_losses=False, phase='FedLAW malicious probe',
+        )
+
+    def _get_updates_from_model(self, client_ids, base_net, return_losses=False,
+                                phase='local train'):
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        start_time = time.perf_counter()
+        updates = []
+        losses = []
+        for client_id in client_ids:
+            net = copy.deepcopy(base_net)
+            net.load_state_dict(base_net.state_dict())
+            trained_net = self.clients[client_id].local_train(net)
+            update = calculate_update(trained_net, base_net)
+            updates.append(flatten_param(update))
+            if return_losses:
+                losses.append(
+                    self._evaluate_loss(trained_net, self.clients[client_id].data_loader)
+                )
+
+        if updates:
+            update_tensor = torch.stack(updates).detach()
+        else:
+            parameter_count = sum(param.numel() for param in base_net.state_dict().values())
+            update_tensor = torch.empty(
+                (0, parameter_count), device=common_params.device
+            )
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        logging.info(
+            f'[CompCost clients local train] Round {self.current_round} | '
+            f'Method: {common_params.defense_method} | Phase: {phase} | '
+            f'Time: {duration_ms:.4f} ms'
+        )
+        if return_losses:
+            return update_tensor, losses
+        return update_tensor
+
+    @staticmethod
+    def _evaluate_loss(model, data_loader):
+        criterion = torch.nn.CrossEntropyLoss(reduction='sum')
+        was_training = model.training
+        model.eval()
+        total_loss = 0.0
+        total_samples = 0
+        with torch.no_grad():
+            for inputs, labels in data_loader:
+                inputs = inputs.to(common_params.device)
+                labels = labels.to(common_params.device)
+                total_loss += criterion(model(inputs), labels).item()
+                total_samples += labels.size(0)
+        if was_training:
+            model.train()
+        if total_samples == 0:
+            raise ValueError('Cannot evaluate loss on an empty dataset.')
+        return total_loss / total_samples
+
+    @staticmethod
+    def _apply_flat_update(model, update):
+        pointer = 0
+        updated_state = OrderedDict()
+        for name, parameter in model.state_dict().items():
+            parameter_size = parameter.numel()
+            delta = update[pointer:pointer + parameter_size].view_as(parameter)
+            if parameter.is_floating_point() or parameter.is_complex():
+                delta = delta.to(device=parameter.device, dtype=parameter.dtype)
+            else:
+                delta = delta.round().to(device=parameter.device, dtype=parameter.dtype)
+            updated_state[name] = parameter + delta
+            pointer += parameter_size
+        if pointer != update.numel():
+            raise ValueError('Flat update size does not match the model state.')
+        model.load_state_dict(updated_state)
 
     def analyze_update_by_layer(self, global_update):
         param_ptr = 0

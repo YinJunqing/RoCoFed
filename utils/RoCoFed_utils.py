@@ -9,7 +9,7 @@ from param_managers.RoCoFed_params import RoCoFed_params
 from .utils import ParamDiffAug, DiffAugment
 from torchvision import transforms
 
-def load_window_data():
+def load_window_data(map_location=None):
     if common_params.stage_num == 1:
         window_data = (torch.empty(0, device=self.device), torch.empty(0, device=self.device, dtype=torch.long))
         return window_data
@@ -19,7 +19,7 @@ def load_window_data():
         round = 19
     if dataset_related_params.dataset == 'tinyimagenet':
         round = 22
-    saved_dir = os.path.join('saved_results/', f'{dataset_related_params.dataset}/', f'{common_params.data_attack_method}/', f'RoCoFed/seed_{dataset_related_params.seed}/', f'drcl_{dataset_related_params.dirichlet_alpha}/', f'round_{round}/')
+    saved_dir = os.path.join('saved_results/', f'{dataset_related_params.dataset}/', f'epoch{RoCoFed_params["train_syn_epochs"]}/', f'{common_params.data_attack_method}/', f'FedIDM/seed_{dataset_related_params.seed}/', f'drcl_{dataset_related_params.dirichlet_alpha}/', f'round_{round}/')
     if common_params.Ablation_type == 'unrevise':
         round = 5
         saved_dir = os.path.join('saved_results/', f'{dataset_related_params.dataset}_unrevise/', f'{common_params.data_attack_method}/', f'RoCoFed/seed_{dataset_related_params.seed}/', f'drcl_{dataset_related_params.dirichlet_alpha}/', f'round_{round}/')
@@ -27,7 +27,7 @@ def load_window_data():
     if not os.path.exists(data_dir):
         raise FileNotFoundError(f': {data_dir}')
     else:
-        window_data = torch.load(data_dir)
+        window_data = torch.load(data_dir, map_location=common_params.device if map_location is None else map_location)
         print(f'trusted_data length: {len(window_data)}')
     return window_data
 

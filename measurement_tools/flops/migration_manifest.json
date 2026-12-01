@@ -1,0 +1,199 @@
+{
+  "schema": 1,
+  "purpose": "Location integration only, no FLOPs algorithm change",
+  "scripts": {
+    "measure_stage1_flops.py": {
+      "original_sha256": "c0f5522294678b0766c81e5aadc196452d8a8e25843a2f687c6a9de80de5e906",
+      "definitions": {
+        "read": "4a0ed4b48ceecfd2d3b5989c0a8d99dd7a08a989a664ef66fe6e561afe310b0b",
+        "norm": "3abcc5b1b30f4df6008b7ce0535c9c588028fd1db191133e264f2fed01f4a199",
+        "expected": "d39080084d600c5dec68b0b125cb704a546fdf7a13171f2564e7f082819fd1f1",
+        "prepare": "42ae6b0e9378791ee77055accb2fa7ec494c6dcce196e07197ee06a4060fc4cb",
+        "counter_class": "6a2ad332cffdb1beb657589ba09c8bc29a7bfaee904e11a8e35f1126448d8d12",
+        "SharedGuard": "624a99b59de6a2d2d634c519ba8a338dce403342b91dd8cad941285124e9905b",
+        "Meter": "2123c8fbf3294944f75607c7056e378748a24b6ac96110ed21c09d0561cca54a",
+        "attach": "ae4f8674a182300e216a6e8c06246ccb6bd46a0a31877482f8f1d2316d32afb1",
+        "worker": "d70e8bf7c2044ada6f4e68235aca4c7cdcd265c93f62d4a1c4902ee7fd6124aa",
+        "self_test": "4d956840870ebb8d5d2c706ba792aaef789b480f413b74adf98fa35f37b85c4b",
+        "suite": "45500af08a9177517727d114341c6129037993b6c75bd36d3dbab42d2ee2481a"
+      },
+      "preserved_top_level_ast_sha256": "632cf10cff18be757176d7e0b134991dd957ea622894684dd710e4643c41a624",
+      "location_only_function_edits": []
+    },
+    "measure_clients.py": {
+      "original_sha256": "e27c0049fba45e25a62cdbdb07635c0573bb6a20b8982401203a629353a856f9",
+      "definitions": {
+        "read": "4a0ed4b48ceecfd2d3b5989c0a8d99dd7a08a989a664ef66fe6e561afe310b0b",
+        "prepare": "ef9acb88b5c6ef692c9151f04003fd6a673c7f3eebb931cc17d01b210c748d58",
+        "counter_class": "5badd476a82f946757644a3a9120c08375f12d73803bc3a1cf07eebf2576495b",
+        "ClientMeter": "2b0c531473939be0d67d913a31467c9f00818e6ff7a943ec18c092e16870af81",
+        "install_hooks": "77e250ca7905b38f03894bd60159ee4eaeefac2f6b8097210b46491359861e25",
+        "run_worker": "600b15469cd38af3eb0272a052b2bcb1f8caa50559723137fb388e4c277bedeb",
+        "self_test": "0a3307b1b2ea7e0f9ab6da4d4100f4e5d30f880278782e8b0869b82d8c109656",
+        "suite": "34e5ca0506e34d8f87dc05ea26c23c742b8ef232665edd2f04712104ca802b1d"
+      },
+      "preserved_top_level_ast_sha256": "f719c5e62fabef67af9e53fffba391a446835ec7a95456fd66dabdf1b56634d3",
+      "location_only_function_edits": []
+    },
+    "flops_only.py": {
+      "original_sha256": "a3a1d02b065ceacfb4fe8cf74c6716d93de22abbc730339c260551339d24baa3",
+      "definitions": {
+        "read": "4a0ed4b48ceecfd2d3b5989c0a8d99dd7a08a989a664ef66fe6e561afe310b0b",
+        "key": "a6a7be5b48f8f7f04f3ccbf5ee7533a12cec280fbb4b702e9dd0539b0dd274e1",
+        "prepare": "7ed62990a9dd5592ada4a8ed9e59457fbce5ef7e3b9c7c0dc007cb8326f7ca49",
+        "FlopsOnlyMeter": "45392114889c034a2fce32c58ca17483ac68d2007b893c06ed77799695125bf4",
+        "worker": "d0adaeee40d565d3dcf807ebb8b88d3fe53ba492db4e413a4631dfefa37b523b",
+        "self_test": "97b6d53d0630acf2d6b85462157c2c87a137745e3cc23ab0b43c23c00f5b4a20",
+        "launch": "9d5b612846c614663ddc252d877cfc634ef240b49c88e6067e3df1884b563ecd"
+      },
+      "preserved_top_level_ast_sha256": "f7227a4dab5b799df5d8ef27e4862d9c8e0071f5462557d8f0b625b91359f330",
+      "location_only_function_edits": []
+    },
+    "measure_serial.py": {
+      "original_sha256": "d6440473599b6ac497106d62ac09ccfae91c81d179996a2d350d4296ddbf4d88",
+      "definitions": {
+        "read": "4a0ed4b48ceecfd2d3b5989c0a8d99dd7a08a989a664ef66fe6e561afe310b0b",
+        "ThreeMetricMeter": "e6a054a903d76c228ac14a85f0d404d0ed9b7ce8c84278547c74b4474f3ee78a",
+        "worker": "1171c8e90c98e1590903c54797b91c0350357f5ec9d084005dc760459d275513",
+        "self_test": "5780c912f65305eb548aed7e2017ce6a1deb390aed4efd3dd91a64b92048fddc",
+        "suite": "eadb21122bd8b68c67567fdc6e28d9ca3ed7ee7471ccf8a32014d167c25b8e94",
+        "start": "db1543b75cc5ff985201c5996937e7dbb92e2a9c41a584dcc609107bf9004f13"
+      },
+      "preserved_top_level_ast_sha256": "13d6f3099542e6790a8c540a49c38d76f8c0f65d97dfe9331861e246fd200b30",
+      "location_only_function_edits": [
+        "ThreeMetricMeter.finish: reference result location only"
+      ]
+    },
+    "measure_replay.py": {
+      "original_sha256": "529ea3d577d180361a248630bc3274b69d5035cc943aed7341df8e42585372ce",
+      "definitions": {
+        "rng_save": "af8d367318c8bfd6429e16743f9633e673eb8ac9d118ff13313b3e6214438b51",
+        "rng_restore": "1fd4d6c1e605338d08949e50d44a0e27564ddc1def262816a510f99b3187a720",
+        "rng_digest": "b08e0e5ab840352d539c89c766c43931f44ba96aa7d9715a1cfbd7126177afe9",
+        "state_digest": "60d986d9da00a71b8de481ccc1bedbe7f7e7f924ace61cf6f4cbbbad6ee96111",
+        "ReplayMeter": "27f4da86d3e9cdc2668ebc5adbf8478f26f8ec108ff19899f6a6ba29e6897863",
+        "install_hooks": "02ed056ffb6cc7d2e4062c029862015c50929792eab7aa2316d9eb42992126d5",
+        "self_test": "b69707bcc38ae7aa6072bb4a0e8cff43a4d18e2649584fb202ff82cb50af7c26"
+      },
+      "preserved_top_level_ast_sha256": "fd28f60bd766a385ea4605feb8742766b585175262ceb7d854ad874f4a9c3ce6",
+      "location_only_function_edits": []
+    }
+  },
+  "reference_files": {
+    "references/prior_flops/cifar10_FedLAW.json": "b987f5b445a32c3ec86ff5bc0a89670ca1e74fc25acd4c23642966e9de280d82",
+    "references/prior_flops/runs/cifar100/FedLAW/client_result.json": "464e98f07e4b2f1480ae4410a21a03fe4748f3644f735e18d20d835d7bbd2644",
+    "references/prior_flops/runs/cifar100/multi_krum/client_result.json": "fd1753155c1b379087974b63e54bdfa96a4bca3b7f16cd97e00f7e84f8dccb90",
+    "references/prior_flops/runs/tinyimagenet/FedLAW/client_result.json": "b8ad62f5094049540c28e133b982e5801b482daffa1aa84e6bba17bf57bb7317",
+    "references/prior_flops/runs/tinyimagenet/multi_krum/client_result.json": "a06b3fe926d221a6b62d4d7de82bae8704c27844867e8ebf239d16b90062015f",
+    "references/stage1/cifar10.json": "88ba594b04bf04b616a46bdc2db23867ea953a17ae0e68ac7804c6d13ffe7fa5",
+    "references/stage1/cifar100.json": "770c6ca320524957614064065fbb940940337581ae82448e9a9ee8d41797b052",
+    "references/stage1/tinyimagenet.json": "eff7d0cd4fbcfb5a45b1fad62029bb1c9b3ff975ff49b8947cf6f2ed1dd19d60",
+    "references/stage2/cifar100_FedLAW.json": "157e86701701af569e74e0cd9bc2f01ec9e48a3d2b7e5a735bdf8f61ceef5c14",
+    "references/stage2/cifar100_multi_krum.json": "2b5e4ec7f1917f0ecc79f06810d632ebfbe2cc5148b3cc58471b2113e70de859",
+    "references/stage2/cifar10_multi_krum.json": "23f255e151d397a8e1ba04c62ac3b4b7b8a842f1112cd1819682e342d541f43f",
+    "references/stage2/tinyimagenet_FedLAW.json": "3b4fa9639d7bb09625080f4f4cb3fb0f01c77d30bbdbed0b3bea4595c757c185",
+    "references/stage2/tinyimagenet_multi_krum.json": "578644eb2e82ad0e8b84affb42f49bc14d3c9946f13351dc55f0e039c4e40fef"
+  },
+  "base_helpers": {
+    "stage1_overhead.py": "bcae2ddc82a13b910de0f9ece33a16c23fae385931ff3e92f2ee4ac3a6b2d1d2",
+    "stage2_overhead.py": "2cfd1a5d99811c3af05cadd359fc4799a1cfb32829f0adf0171e7cf20c27d97a"
+  },
+  "original_stage1_cpu_unit_flops": 774144,
+  "portability": {
+    "scope": "Path and physical GPU selection only; original counter and hook definitions remain mandatory.",
+    "scripts": {
+      "measure_stage1_flops.py": {
+        "definitions": {
+          "worker": "03e83aff8f8345aaeccf4baf7bb8025da825ff90eee8461275b11b2746da3eaa",
+          "suite": "bbd8a0472713299f10b34608b2c2c3c6ec273d10dee00e378ab7ef92b7e3f11f"
+        },
+        "top_level_ast_sha256": "295c145bc5c234b6a12f9f86a6a6494310f1d8e39e12f419f640f4803232358b"
+      },
+      "measure_clients.py": {
+        "definitions": {},
+        "top_level_ast_sha256": "e671a26f1ede5af09290df6de516694823df8be7cd07563c88b5027da4120086"
+      },
+      "flops_only.py": {
+        "definitions": {
+          "prepare": "d3caa05becca82440da5da142d3b05e3be3e1327343e34aad61d6a6cf8ca438f"
+        },
+        "top_level_ast_sha256": "4399af7d01b4336e5e4e4dd90a3c8f954fc3dd31c3f5f4e074a7679bdf4d68b0"
+      },
+      "measure_serial.py": {
+        "definitions": {},
+        "top_level_ast_sha256": "80d240acdee1bb387ddf2b023deb41a037138909567a68be99207b51d7043766"
+      },
+      "measure_replay.py": {
+        "definitions": {},
+        "top_level_ast_sha256": "2a990f80e5d42714e3f67eb946944dfec5accb372b074d00499237cb16cb006a"
+      }
+    },
+    "base_helpers": {
+      "stage1_overhead.py": "85f288861143de97869871df8d9f2af3c7f9334f161551dcd66708241623daa8",
+      "stage2_overhead.py": "c9286c196d021caa13d597b63c0aa426548b3cc8f82f995b42da066d7ed1023c"
+    },
+    "additional_helpers": {
+      "_runtime.py": "16dbf00fcb33309beee92324f148d0208dfb4ade322c8b0dea9d95353ede2d3a",
+      "../utils/runtime_paths.py": "26bdb7985dcb5bc42044fd47f3b932722d710cce812ffaf648077ffe7fe23a3f",
+      "flops/_flops_paths.py": "919ec0b126a7697b838b66cc83a41e268ced81635f62a838cf960066421ea1b6"
+    }
+  },
+  "measurement_cleanup": {
+    "scope": "Remove historical launchers/schedulers and hardware admission thresholds; retain original counting formulas, hooks, scopes and exclusive energy validation.",
+    "scripts": {
+      "measure_stage1_flops.py": {
+        "removed_definitions": [
+          "suite"
+        ],
+        "definitions": {
+          "worker": "cb4b2d24337afd5cbf5ce237a7a14ab81bf941528ea52576f87ec3466cf6ebd7"
+        },
+        "top_level_ast_sha256": "cb35576df3b27994a45eead25b12240be3da7b99bd1edf35a343f20d98aa6eaa"
+      },
+      "measure_clients.py": {
+        "removed_definitions": [
+          "suite"
+        ],
+        "definitions": {
+          "self_test": "83acfe7c20d2ec1c342017730c60352225527571a46a5d8a38f10635aa514222"
+        },
+        "top_level_ast_sha256": "e6059bde2feea5ae6daf5f130fd305ce525c782b13f82b9cb94a8aa0a9df29f5"
+      },
+      "flops_only.py": {
+        "removed_definitions": [
+          "launch"
+        ],
+        "definitions": {
+          "worker": "975e78efbc02600bc488b5e9f70f9f7f63bc34d5ba0b800572c71eeb8b9b0aac",
+          "self_test": "3cc2abbf63b665446b015235cad2120aa7e4043a1935b9b74bdb816d414dd64d"
+        },
+        "top_level_ast_sha256": "0e826f2bc307de1e37744910b042c16659d9b4c9477d428aa4d3e03af9fa3182"
+      },
+      "measure_serial.py": {
+        "removed_definitions": [
+          "start",
+          "suite"
+        ],
+        "definitions": {
+          "worker": "dcf7c7bdc7a09d04bb76e3d45479c97878e0f4d57eda54e23f9d6c92306ea661",
+          "self_test": "7e7cadf8e53b5c473f307a47780218356cf10fc2223635f8cfc99a2fe197a66e"
+        },
+        "top_level_ast_sha256": "73ea8b8539ff68f4ca2f4f3cf128d4cd059da3c3254790c75c02f34bd3ef648b"
+      },
+      "measure_replay.py": {
+        "removed_definitions": [],
+        "definitions": {},
+        "top_level_ast_sha256": "1036905786674494dcf5075163dd0a2ad076d7664edd25b301d23cf3bad050fa"
+      }
+    },
+    "base_helpers": {
+      "stage1_overhead.py": "ab6c32fdf7dfbefde37837711d94e1384ade7bfeafb68829747e00d9deb99462",
+      "stage2_overhead.py": "d1d8e21cc6c9a0a6f1dda8491ab36418e8c08f816b99c064466ea94d30880b29"
+    },
+    "additional_helpers": {
+      "_runtime.py": "b30e78b25a52154d9b734695871c210bfce6bc59f947678f4737964346593375",
+      "../utils/runtime_paths.py": "26bdb7985dcb5bc42044fd47f3b932722d710cce812ffaf648077ffe7fe23a3f",
+      "flops/_flops_paths.py": "e17527b8c53b24ec55b4d3e527b62faf3e15de3a7bb09501203f1a179ec7059f"
+    }
+  }
+}

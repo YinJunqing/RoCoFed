@@ -31,6 +31,11 @@ class LIEAdversary(Adversary):
         return malicious_update
 
     def modify_updates(self, updates, n_malicious):
+        if n_malicious <= 0:
+            logging.warning(
+                'LIE attack skipped because the current round has no malicious clients.'
+            )
+            return updates
         mal_update = self.poison(updates)
         mall_updates = torch.stack([mal_update] * n_malicious, dim=0)
         benign_mean = torch.mean(updates, dim=0)

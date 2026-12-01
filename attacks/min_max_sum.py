@@ -131,42 +131,20 @@ class MinMaxSumAdversary(Adversary):
             raise ValueError('Error')
         if len(benign_updates) == 0:
             raise ValueError('Error')
-        if torch.any(torch.isnan(benign_updates)):
-            raise ValueError('Error')
-        if torch.any(torch.isinf(benign_updates)):
-            raise ValueError('Error')
         if common_params.attacker_knowledge in ['agr_updates', 'updates_only']:
             updates_to_use = benign_updates
         elif mal_benign_updates is not None and len(mal_benign_updates) > 0:
             updates_to_use = mal_benign_updates
         else:
             updates_to_use = benign_updates
-        if torch.any(torch.isnan(updates_to_use)):
-            raise ValueError('Error')
-        if torch.any(torch.isinf(updates_to_use)):
-            raise ValueError('Error')
         malicious_updates = self.poison(updates_to_use, n_malicious)
         if malicious_updates is None:
             raise ValueError('Error')
         if len(malicious_updates) == 0:
             raise ValueError('Error')
-        if torch.any(torch.isnan(malicious_updates)):
-            nan_count = torch.isnan(malicious_updates).sum().item()
-            nan_indices = torch.where(torch.isnan(malicious_updates))
-            raise ValueError('Error')
-        if torch.any(torch.isinf(malicious_updates)):
-            inf_count = torch.isinf(malicious_updates).sum().item()
-            inf_indices = torch.where(torch.isinf(malicious_updates))
-            raise ValueError('Error')
         try:
             all_updates = torch.cat([benign_updates, malicious_updates], dim=0)
         except Exception as e:
-            raise ValueError('Error')
-        if torch.any(torch.isnan(all_updates)):
-            nan_count = torch.isnan(all_updates).sum().item()
-            raise ValueError('Error')
-        if torch.any(torch.isinf(all_updates)):
-            inf_count = torch.isinf(all_updates).sum().item()
             raise ValueError('Error')
         expected_size = len(benign_updates) + len(malicious_updates)
         actual_size = len(all_updates)

@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import logging
 import os
 import time
 import pickle
@@ -6,13 +8,21 @@ import numpy as np
 import torch
 import torch.optim as optim
 from torchvision.utils import save_image
-from models.builders.syn_model import syn_model_initialization
+from models.builders.syn_model import DATASET_IMAGE_SIZES, syn_model_initialization
 from param_managers.client_params import client_params
 from param_managers.common_params import common_params
 from param_managers.data_related_params import dataset_related_params
 from param_managers.RoCoFed_params import RoCoFed_params
 from roles.RA_utils import DiffAugment, ParamDiffAug
 from roles.run_utils import clean_cuda_memory
+
+
+class _PrivateProxyMetadata(pickle.Unpickler):
+    def find_class(self, module, name):
+        if (module, name) == ('torch', 'Size'):
+            return torch.Size
+        raise pickle.UnpicklingError(f'Unsupported private proxy metadata type: {module}.{name}')
+
 
 class Client:
 
@@ -32,6 +42,12 @@ class Client:
         self.indices_class = [[] for _ in range(dataset_related_params.num_classes)]
         self.create_time = _time
 
+    def local_learning_rate(self):
+        lr = client_params['lr']
+        if self.server.current_round > int(common_params.total_rounds * common_params.warmup_rounds):
+            lr *= common_params.lr_decay ** (common_params.total_rounds - self.server.current_round)
+        return lr
+
     def local_train(self, net):
         """
         :param net: nn.Module
@@ -39,11 +55,9 @@ class Client:
         """
         device = common_params.device
         epochs = client_params['epochs']
-        lr = client_params['lr']
+        lr = self.local_learning_rate()
         momentum = client_params['momentum']
         weight_decay = client_params['weight_decay']
-        if self.server.current_round > int(common_params.total_rounds * common_params.warmup_rounds):
-            lr = lr * common_params.lr_decay ** (common_params.total_rounds - self.server.current_round)
         net.train()
         _optimizer = optim.SGD(net.parameters(), lr=lr, momentum=momentum, weight_decay=weight_decay)
         criterion = torch.nn.CrossEntropyLoss()
@@ -70,18 +84,20 @@ class Client:
         # print(self.indices_class)
         self.trainable_classes = [c for c in range(dataset_related_params.num_classes) if len(self.indices_class[c]) >= common_params.MIN_SAMPLES_THRESHOLD]
 
-    def local_data_synthesis_formal(self):
+    def local_data_synthesis_formal(self, *, save_artifacts=True, rng=None, im_dim=None):
         """
         Generate and save synthetic data
         """
         dsa_strategy = 'color_crop_cutout_flip_scale_rotate'
         dsa_param = ParamDiffAug()
+        sampler = np.random if rng is None else rng
+        im_dim = RoCoFed_params['im_dim'] if im_dim is None else im_dim
 
         def get_images(c, n):
-            idx_shuffle = np.random.permutation(self.indices_class[c])[:n].tolist()
+            idx_shuffle = sampler.permutation(self.indices_class[c])[:n].tolist()
             return self.images_all[idx_shuffle]
         if self.image_syn is None or self.label_syn is None:
-            self.image_syn = torch.randn(size=(dataset_related_params.num_classes * RoCoFed_params['img_per_class'], RoCoFed_params['color_ch'], RoCoFed_params['im_dim'][0], RoCoFed_params['im_dim'][1]), dtype=torch.float, requires_grad=True, device=common_params.device)
+            self.image_syn = torch.randn(size=(dataset_related_params.num_classes * RoCoFed_params['img_per_class'], RoCoFed_params['color_ch'], *im_dim), dtype=torch.float, requires_grad=True, device=common_params.device)
             if RoCoFed_params['train_init']:
                 for c in range(dataset_related_params.num_classes):
                     if len(self.indices_class[c]) >= RoCoFed_params['img_per_class']:
@@ -104,9 +120,9 @@ class Client:
                 if c not in self.trainable_classes:
                     continue
                 img_real = get_images(c, self.local_dist[c])
-                img_syn = self.image_syn[c * RoCoFed_params['img_per_class']:(c + 1) * RoCoFed_params['img_per_class']].reshape(RoCoFed_params['img_per_class'], RoCoFed_params['color_ch'], RoCoFed_params['im_dim'][0], RoCoFed_params['im_dim'][1])
+                img_syn = self.image_syn[c * RoCoFed_params['img_per_class']:(c + 1) * RoCoFed_params['img_per_class']].reshape(RoCoFed_params['img_per_class'], RoCoFed_params['color_ch'], *im_dim)
                 if RoCoFed_params['dsa']:
-                    seed = int(time.time() * 1000) % 100000
+                    seed = int(time.time() * 1000) % 100000 if rng is None else rng.randint(100000)
                     img_real = DiffAugment(img_real, dsa_strategy, seed=seed, param=dsa_param)
                     img_syn = DiffAugment(img_syn, dsa_strategy, seed=seed, param=dsa_param)
 
@@ -139,6 +155,8 @@ class Client:
             result1_tensor = result[1][c * RoCoFed_params['img_per_class']:(c + 1) * RoCoFed_params['img_per_class']]
             result0_trim = torch.cat((result0_trim, result0_tensor), dim=0)
             result1_trim = torch.cat((result1_trim, result1_tensor), dim=0)
+        if not save_artifacts:
+            return result0_trim, result1_trim
         saved_syn_dir = os.path.join(f'saved_results/', f'{dataset_related_params.dataset}_{common_params.MIN_SAMPLES_THRESHOLD}/', f'seed_{dataset_related_params.seed}/', f'drcl_{dataset_related_params.dirichlet_alpha}/', f'round_{self.server.current_round}/', f'syn_data')
         image_save_path = os.path.join(saved_syn_dir, f'client_{self._id}_images.pt')
         label_save_path = os.path.join(saved_syn_dir, f'client_{self._id}_labels.pt')
@@ -148,6 +166,7 @@ class Client:
             torch.save(result0_trim, image_save_path)
             torch.save(result1_trim, label_save_path)
             meta_data = {'client_id': self._id, 'round': self.server.current_round, 'seed': dataset_related_params.seed, 'dataset': dataset_related_params.dataset, 'trainable_classes': self.trainable_classes, 'data_shape': result0_trim.shape, 'timestamp': time.time()}
+            meta_data['clean_synthesis'] = self._synthesis_identity(im_dim)
             with open(meta_save_path, 'wb') as f:
                 pickle.dump(meta_data, f)
         except Exception as e:
@@ -183,11 +202,44 @@ class Client:
         clean_cuda_memory()
         return (result0_trim, result1_trim)
 
-    def local_data_synthesis_reuse(self):
+    def _synthesis_identity(self, im_dim):
+        settings = ('img_per_class', 'color_ch', 'train_syn_epochs',
+                    'train_syn_lr', 'train_syn_momentum', 'train_init', 'train_batch_size', 'dsa')
+        indices = np.array(sorted(self.local_data), dtype='<i8')
+        return {
+            'version': 1,
+            'partition': hashlib.sha256(indices.tobytes()).hexdigest(),
+            'preprocessing': repr(self.server.syn_dataset.transform),
+            'num_classes': dataset_related_params.num_classes,
+            'dirichlet_alpha': dataset_related_params.dirichlet_alpha,
+            'min_samples': common_params.MIN_SAMPLES_THRESHOLD,
+            'settings': {'im_dim': tuple(im_dim), **{key: RoCoFed_params[key] for key in settings}},
+        }
+
+    def synthesize_private_proxy(self, seed):
+        # Keep the Stage 2 client's state and the normal training RNG streams intact.
+        worker = copy.copy(self)
+        worker.indices_class = [[] for _ in range(dataset_related_params.num_classes)]
+        worker.image_syn = worker.label_syn = None
+        worker.__dict__.pop('net', None)
+        with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
+            torch.manual_seed(seed)
+            worker.prepare_synthesis()
+            if not worker.trainable_classes:
+                return torch.empty(0), torch.empty(0, dtype=torch.long)
+            images, labels = worker.local_data_synthesis_formal(
+                save_artifacts=False, rng=np.random.RandomState(seed % 2**32),
+                im_dim=worker.images_all.shape[-2:],
+            )
+        return images.cpu(), labels.cpu()
+
+    def local_data_synthesis_reuse(self, *, private_source=None):
         """
         Load previously saved synthetic data
         """
         saved_syn_dir = os.path.join(f'saved_results/', f'{dataset_related_params.dataset}_{common_params.MIN_SAMPLES_THRESHOLD}/', f'seed_{dataset_related_params.seed}/', f'drcl_{dataset_related_params.dirichlet_alpha}/', f'round_{self.server.current_round}/', f'syn_data')
+        if private_source is not None:
+            saved_syn_dir = private_source
         image_save_path = os.path.join(saved_syn_dir, f'client_{self._id}_images.pt')
         label_save_path = os.path.join(saved_syn_dir, f'client_{self._id}_labels.pt')
         meta_save_path = os.path.join(saved_syn_dir, f'client_{self._id}_meta.pkl')
@@ -198,25 +250,47 @@ class Client:
         if not os.path.exists(meta_save_path):
             raise FileNotFoundError(f'Metadata file not found: {meta_save_path}')
         with open(meta_save_path, 'rb') as f:
-            meta_data = pickle.load(f)
+            meta_data = pickle.load(f) if private_source is None else _PrivateProxyMetadata(f).load()
         errors = []
         if meta_data['client_id'] != self._id:
             errors.append(f"Client ID mismatch: saved {meta_data['client_id']} vs current {self._id}")
-        if meta_data['round'] != self.server.current_round:
+        if private_source is None and meta_data['round'] != self.server.current_round:
             errors.append(f"Round mismatch: saved {meta_data['round']} vs current {self.server.current_round}")
         if meta_data['seed'] != dataset_related_params.seed:
             errors.append(f"Seed mismatch: saved {meta_data['seed']} vs current {dataset_related_params.seed}")
         if meta_data['dataset'] != dataset_related_params.dataset:
             errors.append(f"Dataset mismatch: saved {meta_data['dataset']} vs current {dataset_related_params.dataset}")
-        if meta_data['trainable_classes'] != self.trainable_classes:
-            errors.append(f"Trainable classes mismatch: saved {meta_data['trainable_classes']} vs current {self.trainable_classes}")
+        expected_classes = self.trainable_classes
+        if private_source is not None:
+            im_dim = DATASET_IMAGE_SIZES[dataset_related_params.dataset.lower()]
+            expected_classes = [c for c, count in enumerate(self.local_dist)
+                                if count >= common_params.MIN_SAMPLES_THRESHOLD]
+            identity = meta_data.get('clean_synthesis')
+            if identity is None:
+                logging.warning('TAMP client=%s uses legacy proxy metadata in %s. '
+                                'The source run must match the current split and preprocessing.',
+                                self._id, saved_syn_dir)
+            elif identity != self._synthesis_identity(im_dim):
+                errors.append('Private proxy synthesis configuration or client partition differs.')
+        if meta_data['trainable_classes'] != expected_classes:
+            errors.append(f"Trainable classes mismatch: saved {meta_data['trainable_classes']} vs current {expected_classes}")
         if errors:
             error_msg = 'Synthetic data validation failed:\n' + '\n'.join(errors)
             raise ValueError(error_msg)
-        result0_trim = torch.load(image_save_path, map_location=common_params.device)
-        result1_trim = torch.load(label_save_path, map_location=common_params.device)
+        device = 'cpu' if private_source is not None else common_params.device
+        result0_trim = torch.load(image_save_path, map_location=device)
+        result1_trim = torch.load(label_save_path, map_location=device)
         if result0_trim.shape != meta_data['data_shape']:
             raise ValueError(f"Data shape mismatch: saved {meta_data['data_shape']} vs loaded {result0_trim.shape}")
+        if private_source is not None:
+            expected_labels = torch.tensor(expected_classes, dtype=torch.long).repeat_interleave(
+                RoCoFed_params['img_per_class']
+            )
+            image_shape = (len(expected_labels), RoCoFed_params['color_ch'], *im_dim)
+            if (not torch.equal(result1_trim, expected_labels) or result1_trim.dtype != torch.long
+                    or result0_trim.dtype != torch.float32 or not torch.isfinite(result0_trim).all()
+                    or (len(expected_labels) and result0_trim.shape != image_shape)):
+                raise ValueError(f'Invalid private proxy format for client {self._id} in {saved_syn_dir}')
         return (result0_trim, result1_trim)
 
     def local_data_synthesis(self):

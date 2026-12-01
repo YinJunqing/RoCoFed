@@ -1,0 +1,42 @@
+{
+  "status": "complete",
+  "total": {
+    "flops": 740733122093056
+  },
+  "per_client": {
+    "2": {
+      "flops": 76577816532992
+    },
+    "7": {
+      "flops": 91524052013056
+    },
+    "9": {
+      "flops": 75596789493760
+    },
+    "12": {
+      "flops": 55745418817536
+    },
+    "14": {
+      "flops": 63593635131392
+    },
+    "15": {
+      "flops": 75712204439552
+    },
+    "16": {
+      "flops": 73115368159232
+    },
+    "17": {
+      "flops": 78482163138560
+    },
+    "18": {
+      "flops": 64690077116416
+    },
+    "19": {
+      "flops": 85695597250560
+    }
+  },
+  "provenance": {
+    "original_sha256": "f41406dd6964d44dea529ae8fd605c52d21e63418a22cab04833d29341ef32b0",
+    "purpose": "Read-only reference FLOPs used by the unchanged native-result equality assertions; not a new run."
+  }
+}

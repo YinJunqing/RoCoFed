@@ -1,0 +1,87 @@
+{
+  "dataset": "cifar100",
+  "defense": "multi_krum",
+  "torch": "2.11.0+cu130",
+  "cuda": "13.0",
+  "common": {
+    "n_clients": 50,
+    "n_participants": 50,
+    "device": "cuda:0",
+    "device_ids": "0",
+    "defense_method": "multi_krum",
+    "data_attack_method": "Static_LabFlp",
+    "model_attack_method": "min_max",
+    "attack_mode": "fix_frequency",
+    "attack_frequency": 1,
+    "mal_ratio": 0.5,
+    "attacker_knowledge": "agr_updates",
+    "batch_size": 64,
+    "total_rounds": 410,
+    "print_eval_step": 1,
+    "record_net_step": 100,
+    "warmup_rounds": 0.5,
+    "lr_decay": 0.998,
+    "reuse_synthetic_data": false,
+    "reuse_global_model": false,
+    "MIN_SAMPLES_THRESHOLD": 32,
+    "stage_num": 2,
+    "Ablation_type": "none"
+  },
+  "dataset_params": {
+    "dataset": "cifar100",
+    "num_classes": 20,
+    "dataset_path": "<DATASET_ROOT>",
+    "seed": 302561,
+    "dirichlet_alpha": 0.5
+  },
+  "rocofed": {
+    "img_per_class": 10,
+    "color_ch": 3,
+    "im_dim": [
+      32,
+      32
+    ],
+    "train_init": true,
+    "train_batch_size": 32,
+    "train_syn_lr": 1.0,
+    "train_syn_momentum": 0.5,
+    "train_syn_epochs": 700,
+    "dsa": true,
+    "syn_visualization": false,
+    "syn_delta": 5,
+    "server_epochs": 200,
+    "lr_decay_round": 0,
+    "local_lr": 0.02,
+    "local_lr_decay": 0.99,
+    "decay_step": 1,
+    "momentum": 0.9,
+    "weight_decay": 0.0005,
+    "ratio_elite": 0.2,
+    "ratio_candidate": 0.4,
+    "alpha": 1.0,
+    "beta": 1.0,
+    "gamma": 5.0,
+    "weight1": 1,
+    "weight2": 1,
+    "weight3": 1
+  },
+  "client": {
+    "epochs": 2,
+    "lr": 0.01,
+    "momentum": 0.9,
+    "weight_decay": 0.0005
+  },
+  "fltrust": {
+    "iid": 1,
+    "pub_size": 100,
+    "alpha": 1
+  },
+  "executed_rounds": [
+    1
+  ],
+  "scope": "Server.aggregate_updates, including defense dispatch, algorithm and applying update; excludes initialization, local training, attack construction, final evaluation.",
+  "runtime": "CUDA synchronize, perf_counter seconds, CUDA synchronize",
+  "peak": "Absolute per-process torch.cuda.max_memory_allocated / 2**30 GiB; not whole-device use, not total process use.",
+  "energy": "NVML cumulative GPU mJ delta /1000 J. Board energy including idle, excludes CPU/RAM; only valid on observed isolated GPU.",
+  "isolation": "No foreign compute or graphics PID at admission; NVML monitoring every 20 ms. Not an OS-enforced reservation."
+}
